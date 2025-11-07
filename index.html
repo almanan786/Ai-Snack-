@@ -1,0 +1,510 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>Professional Racer</title>
+    <!-- Load Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Use Inter font -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;700&display=swap" rel="stylesheet">
+    <style>
+        /* Custom styles */
+        body {
+            font-family: 'Inter', sans-serif;
+            overflow: hidden; /* Scrollbars chupayein */
+            touch-action: none; /* Mobile par pinch-zoom band karein */
+        }
+        canvas {
+            background-color: #228B22; /* Grass ke liye Forest Green */
+            display: block;
+            border-radius: 0.5rem; /* Canvas ke rounded corners */
+        }
+        .game-container {
+            width: 100%;
+            max-width: 400px; /* Game ki width ko control karein */
+            margin-left: auto;
+            margin-right: auto;
+        }
+        /* Game over screen ka style */
+        #gameOverScreen {
+            background-color: rgba(0, 0, 0, 0.75);
+            border-radius: 0.5rem;
+        }
+        /* Mobile control buttons ke liye */
+        .mobile-btn {
+            background-color: rgba(40, 40, 40, 0.7);
+            border: 2px solid rgba(255, 255, 255, 0.5);
+            color: white;
+            width: 48%;
+            padding-top: 1rem;
+            padding-bottom: 1rem;
+            border-radius: 0.5rem;
+            box-shadow: 0 4px 6px rgba(0, 0, 0, 0.3);
+            user-select: none; /* Button ko select hone se rokein */
+        }
+        .mobile-btn:active {
+            background-color: rgba(60, 60, 60, 0.9);
+            transform: translateY(2px);
+        }
+    </style>
+</head>
+<body class="bg-gray-900 text-white min-h-screen flex items-center justify-center p-4">
+
+    <div class="w-full max-w-md text-center">
+        <h1 class="text-3xl font-bold mb-4">Professional Racer 3.0</h1>
+        
+        <!-- Game Info Bar -->
+        <div class="flex justify-between items-center bg-gray-800 p-3 rounded-t-lg">
+            <div class="text-lg">
+                Score: <span id="scoreDisplay" class="font-bold text-yellow-400">0</span>
+            </div>
+            <button id="honkButton" class="bg-yellow-500 hover:bg-yellow-600 text-gray-900 font-bold py-2 px-4 rounded-lg shadow-md transition-all duration-150">
+                Honk!
+            </button>
+        </div>
+
+        <!-- Game Canvas Container -->
+        <div class="relative game-container" style="height: 600px;">
+            <canvas id="gameCanvas"></canvas>
+            
+            <!-- Game Over Screen -->
+            <div id="gameOverScreen" class="absolute inset-0 flex-col items-center justify-center text-center hidden">
+                <h2 class="text-4xl font-bold text-red-500 mb-4">Game Over!</h2>
+                <p class="text-xl mb-6">Aapka Score: <span id="finalScore" class="font-bold">0</span></p>
+                <button id="startButton" class="bg-green-500 hover:bg-green-600 text-white font-bold py-3 px-6 rounded-lg text-lg shadow-lg transition-all duration-150">
+                    Dobara Khelein
+                </button>
+            </div>
+        </div>
+
+        <!-- Mobile Controls (Sirf small screens par nazar ayein) -->
+        <div id="mobileControls" class="flex justify-between w-full mt-4 md:hidden">
+            <button id="moveLeftBtn" class="mobile-btn">
+                <svg xmlns="http://www.w3.org/2000/svg" class="h-8 w-8 mx-auto" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7" />
+                </svg>
+            </button>
+            <button id="moveRightBtn" class="mobile-btn">
+                <svg xmlns="http://www.w3.org/2000/svg" class="h-8 w-8 mx-auto" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7" />
+                </svg>
+            </button>
+        </div>
+
+        <!-- Instructions -->
+        <div class="mt-4 text-gray-400">
+            <p class="hidden md:block">Move karne ke liye <span class="font-bold text-gray-200">Left/Right Arrow Keys</span> use karein.</p>
+            <p class="md:hidden">Move karne ke liye <span class="font-bold text-gray-200">Buttons</span> ka istemal karein.</p>
+        </div>
+    </div>
+
+    <script>
+        // --- Setup ---
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const scoreDisplay = document.getElementById('scoreDisplay');
+        const startButton = document.getElementById('startButton');
+        const honkButton = document.getElementById('honkButton');
+        const gameOverScreen = document.getElementById('gameOverScreen');
+        const finalScore = document.getElementById('finalScore');
+        
+        // Mobile buttons
+        const moveLeftBtn = document.getElementById('moveLeftBtn');
+        const moveRightBtn = document.getElementById('moveRightBtn');
+
+        let container = canvas.parentElement;
+        canvas.width = container.clientWidth;
+        canvas.height = container.clientHeight;
+
+        // Honk ke liye AudioContext
+        let audioCtx;
+        try {
+            audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        } catch (e) {
+            console.error("Web Audio API is not supported in this browser");
+            honkButton.disabled = true;
+        }
+
+        // --- Game State Variables ---
+        let player, enemies, score, gameSpeed, isGameOver, keys, animationId;
+        let laneLines = [];
+        let scenery = [];
+        
+        // Road aur Car ki dimensions
+        const roadWidth = canvas.width * 0.8; 
+        const roadOffset = (canvas.width - roadWidth) / 2; 
+        const laneCount = 3;
+        const laneWidth = roadWidth / laneCount;
+        const carWidth = laneWidth * 0.6;
+        const carHeight = carWidth * 1.8;
+
+        // --- Behtar Car Drawing Function ---
+        function drawCarShape(x, y, w, h, bodyColor) {
+            // Body
+            ctx.fillStyle = bodyColor;
+            ctx.fillRect(x, y, w, h);
+            
+            // --- Windows ---
+            // Windshield (front)
+            ctx.fillStyle = 'rgba(173, 216, 230, 0.7)'; // Light blue glass
+            ctx.fillRect(x + w * 0.15, y + h * 0.1, w * 0.7, h * 0.3);
+            
+            // Rear window
+            ctx.fillRect(x + w * 0.15, y + h * 0.55, w * 0.7, h * 0.3);
+            
+            // --- Lights ---
+            // Headlights
+            ctx.fillStyle = '#FFD700'; // Yellow
+            ctx.fillRect(x + w * 0.1, y + h * 0.02, w * 0.25, h * 0.05); // Left
+            ctx.fillRect(x + w * 0.65, y + h * 0.02, w * 0.25, h * 0.05); // Right
+
+            // Taillights
+            ctx.fillStyle = '#e53e3e'; // Red
+            ctx.fillRect(x + w * 0.1, y + h * 0.93, w * 0.25, h * 0.05); // Left
+            ctx.fillRect(x + w * 0.65, y + h * 0.93, w * 0.25, h * 0.05); // Right
+            
+            // --- Tires (subtle, body ke hissay ke tor par) ---
+            ctx.fillStyle = 'rgba(0, 0, 0, 0.4)'; // Dark shadow
+            ctx.fillRect(x, y + h * 0.1, w * 0.1, h * 0.8); // Left side shadow
+            ctx.fillRect(x + w * 0.9, y + h * 0.1, w * 0.1, h * 0.8); // Right side shadow
+        }
+
+        // --- Player ---
+        const playerCar = {
+            width: carWidth,
+            height: carHeight,
+            x: 0,
+            y: 0,
+            speed: 7,
+            color: '#3b82f6', // Blue-500
+            draw() {
+                drawCarShape(this.x, this.y, this.width, this.height, this.color);
+            },
+            move() {
+                if (keys['ArrowLeft'] && this.x > roadOffset) {
+                    this.x -= this.speed;
+                }
+                if (keys['ArrowRight'] && this.x < roadOffset + roadWidth - this.width) {
+                    this.x += this.speed;
+                }
+                this.x = Math.max(roadOffset, Math.min(roadOffset + roadWidth - this.width, this.x));
+            }
+        };
+
+        // --- Enemy Car Class ---
+        class EnemyCar {
+            constructor() {
+                this.width = carWidth;
+                this.height = carHeight;
+                this.lane = Math.floor(Math.random() * laneCount);
+                this.x = roadOffset + this.lane * laneWidth + (laneWidth - this.width) / 2;
+                this.y = -this.height - Math.random() * 300; 
+                this.color = `hsl(${Math.random() * 360}, 70%, 60%)`; 
+            }
+            draw() {
+                drawCarShape(this.x, this.y, this.width, this.height, this.color);
+            }
+            update() {
+                this.y += gameSpeed;
+                this.draw();
+            }
+        }
+
+        // --- Lane Lines ---
+        function createLaneLines() {
+            laneLines = [];
+            for (let i = 0; i < 10; i++) {
+                laneLines.push({ y: (canvas.height / 10) * i, height: 40 });
+            }
+        }
+        function updateAndDrawLaneLines() {
+            ctx.fillStyle = 'white';
+            for (let i = 1; i < laneCount; i++) {
+                const x = roadOffset + i * laneWidth - 5; 
+                laneLines.forEach(line => {
+                    ctx.fillRect(x, line.y, 10, line.height);
+                    line.y += gameSpeed; 
+                    if (line.y > canvas.height) {
+                        line.y = -line.height;
+                    }
+                });
+            }
+        }
+        function drawStaticLaneLines() {
+             ctx.fillStyle = 'white';
+            for (let i = 1; i < laneCount; i++) {
+                const x = roadOffset + i * laneWidth - 5;
+                laneLines.forEach(line => {
+                    ctx.fillRect(x, line.y, 10, line.height);
+                });
+            }
+        }
+        
+        // --- Scenery (Darakht) ---
+        function createScenery() {
+            scenery = [];
+            for (let i = 0; i < 15; i++) {
+                scenery.push({
+                    x: Math.random() < 0.5 ? Math.random() * (roadOffset - 20) : (roadOffset + roadWidth) + (Math.random() * (roadOffset - 20)),
+                    y: Math.random() * canvas.height,
+                    size: Math.random() * 15 + 10 // 10 se 25px size
+                });
+            }
+        }
+        function updateAndDrawScenery() {
+            scenery.forEach(item => {
+                // Trunk (Tana)
+                ctx.fillStyle = '#8B4513'; // Brown
+                ctx.fillRect(item.x - item.size / 6, item.y + item.size / 2, item.size / 3, item.size / 2);
+                // Leaves (Pattay)
+                ctx.fillStyle = '#006400'; // Dark Green
+                ctx.beginPath();
+                ctx.arc(item.x, item.y, item.size, 0, Math.PI * 2);
+                ctx.fill();
+
+                item.y += gameSpeed;
+                if (item.y > canvas.height + item.size) {
+                    item.y = -item.size;
+                    item.x = Math.random() < 0.5 ? Math.random() * (roadOffset - 20) : (roadOffset + roadWidth) + (Math.random() * (roadOffset - 20));
+                }
+            });
+        }
+        function drawStaticScenery() {
+            scenery.forEach(item => {
+                ctx.fillStyle = '#8B4513'; 
+                ctx.fillRect(item.x - item.size / 6, item.y + item.size / 2, item.size / 3, item.size / 2);
+                ctx.fillStyle = '#006400';
+                ctx.beginPath();
+                ctx.arc(item.x, item.y, item.size, 0, Math.PI * 2);
+                ctx.fill();
+            });
+        }
+
+
+        // --- Game Logic ---
+        function init() {
+            player = Object.assign({}, playerCar);
+            player.x = roadOffset + (roadWidth / 2) - (player.width / 2);
+            player.y = canvas.height - player.height - 20;
+            
+            enemies = [];
+            score = 0;
+            gameSpeed = 4;
+            isGameOver = false;
+            keys = {};
+            
+            scoreDisplay.textContent = '0';
+            gameOverScreen.classList.add('hidden');
+            gameOverScreen.classList.remove('flex');
+            
+            createLaneLines();
+            createScenery(); // Scenery banayein
+            spawnEnemy(); 
+            
+            if (animationId) {
+                cancelAnimationFrame(animationId);
+            }
+            gameLoop();
+        }
+
+        let enemySpawnTimer = 0;
+        let spawnInterval = 100; 
+
+        function gameLoop() {
+            if (isGameOver) return;
+
+            animationId = requestAnimationFrame(gameLoop);
+            
+            ctx.clearRect(0, 0, canvas.width, canvas.height); // (Grass green background par clear)
+            
+            // 1. Scenery banayein (road ke peechay)
+            updateAndDrawScenery();
+
+            // 2. Road banayein
+            ctx.fillStyle = '#4a5568'; // Gray-700
+            ctx.fillRect(roadOffset, 0, roadWidth, canvas.height);
+
+            // 3. Lane lines banayein
+            updateAndDrawLaneLines();
+
+            // 4. Player ko update aur draw karein
+            player.move();
+            player.draw();
+
+            // 5. Dushman cars ko update aur draw karein
+            enemySpawnTimer++;
+            if (enemySpawnTimer > spawnInterval) {
+                spawnEnemy();
+                enemySpawnTimer = 0;
+                spawnInterval = Math.max(30, 100 - gameSpeed * 5); 
+            }
+
+            for (let i = enemies.length - 1; i >= 0; i--) {
+                let enemy = enemies[i];
+                enemy.update();
+
+                if (checkCollision(player, enemy)) {
+                    playCrashSound();
+                    endGame();
+                    return;
+                }
+                if (enemy.y > canvas.height) {
+                    enemies.splice(i, 1);
+                    score++;
+                    scoreDisplay.textContent = score;
+                    if (score % 5 === 0) {
+                        gameSpeed += 0.5;
+                    }
+                }
+            }
+        }
+
+        function spawnEnemy() {
+            let newEnemy = new EnemyCar();
+            let overlaps = false;
+            for(let enemy of enemies) {
+                if(newEnemy.lane === enemy.lane && Math.abs(newEnemy.y - enemy.y) < newEnemy.height * 2) {
+                    overlaps = true;
+                    break;
+                }
+            }
+            if (!overlaps) {
+                enemies.push(newEnemy);
+            }
+        }
+
+        function checkCollision(rect1, rect2) {
+            return (
+                rect1.x < rect2.x + rect2.width &&
+                rect1.x + rect1.width > rect2.x &&
+                rect1.y < rect2.y + rect2.height &&
+                rect1.y + rect1.height > rect2.y
+            );
+        }
+
+        function endGame() {
+            isGameOver = true;
+            cancelAnimationFrame(animationId);
+            finalScore.textContent = score;
+            gameOverScreen.classList.remove('hidden');
+            gameOverScreen.classList.add('flex');
+        }
+
+        // --- Sound ---
+        function playHonk() {
+            if (!audioCtx) return;
+            function createOsc(freq) {
+                const osc = audioCtx.createOscillator();
+                const gain = audioCtx.createGain();
+                osc.type = 'triangle'; 
+                osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
+                gain.gain.setValueAtTime(0.2, audioCtx.currentTime);
+                gain.gain.linearRampToValueAtTime(0, audioCtx.currentTime + 0.25);
+                osc.connect(gain);
+                gain.connect(audioCtx.destination);
+                osc.start();
+                osc.stop(audioCtx.currentTime + 0.25);
+            }
+            createOsc(440);
+            createOsc(554.37);
+        }
+        
+        function playCrashSound() {
+             if (!audioCtx) return;
+            const osc = audioCtx.createOscillator();
+            const gain = audioCtx.createGain();
+            osc.type = 'noise'; // White noise
+            
+            gain.gain.setValueAtTime(0.5, audioCtx.currentTime);
+            gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.4);
+
+            osc.connect(gain);
+            gain.connect(audioCtx.destination);
+            osc.start();
+            osc.stop(audioCtx.currentTime + 0.4);
+        }
+
+        // --- Event Listeners ---
+        window.addEventListener('keydown', (e) => { keys[e.key] = true; });
+        window.addEventListener('keyup', (e) => { keys[e.key] = false; });
+
+        startButton.addEventListener('click', () => {
+             gameOverScreen.querySelector('h2').textContent = "Game Over!";
+             gameOverScreen.querySelector('p').style.display = 'block';
+             startButton.textContent = "Dobara Khelein";
+             init();
+        });
+        
+        honkButton.addEventListener('click', playHonk);
+
+        // --- NEW Mobile Button Controls ---
+        moveLeftBtn.addEventListener('touchstart', (e) => {
+            e.preventDefault();
+            keys['ArrowLeft'] = true;
+        }, { passive: false });
+        moveLeftBtn.addEventListener('touchend', (e) => {
+            e.preventDefault();
+            keys['ArrowLeft'] = false;
+        }, { passive: false });
+
+        moveRightBtn.addEventListener('touchstart', (e) => {
+            e.preventDefault();
+            keys['ArrowRight'] = true;
+        }, { passive: false });
+        moveRightBtn.addEventListener('touchend', (e) => {
+            e.preventDefault();
+            keys['ArrowRight'] = false;
+        }, { passive: false });
+
+
+        // Resize ka simple handler
+        window.addEventListener('resize', () => {
+            canvas.width = container.clientWidth;
+            canvas.height = container.clientHeight;
+            if (!isGameOver) {
+                endGame();
+            }
+            showStartScreen(); // Start screen ko dobara draw karein
+        });
+
+        // --- Initial Game Setup ---
+        function showStartScreen() {
+            isGameOver = true; 
+            
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            
+            // Scenery banayein
+            createScenery();
+            drawStaticScenery();
+
+            // Road banayein
+            ctx.fillStyle = '#4a5568'; 
+            ctx.fillRect(roadOffset, 0, roadWidth, canvas.height);
+            
+            createLaneLines();
+            drawStaticLaneLines(); 
+            
+            // Player ko set karein aur draw karein
+            player = Object.assign({}, playerCar);
+            player.x = roadOffset + (roadWidth / 2) - (player.width / 2);
+            player.y = canvas.height - player.height - 20;
+            player.draw();
+            
+            // Start overlay dikhayein
+            finalScore.textContent = '0';
+            gameOverScreen.querySelector('h2').textContent = "Ready?";
+            gameOverScreen.querySelector('p').style.display = 'none';
+            startButton.textContent = "Start Game";
+            gameOverScreen.classList.remove('hidden');
+            gameOverScreen.classList.add('flex');
+        }
+
+        // Game load hotay hi yeh function call karein
+        showStartScreen();
+
+    </script>
+</body>
+</html>
